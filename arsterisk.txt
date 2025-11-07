@@ -1,0 +1,35 @@
+at the extensions.conf file add this as isolated:
+
+
+
+
+; my mongodb service code from here 
+
+[voicemail-entry]
+exten => _X.,1,NoOp(=== Incoming voicemail request from Node Service ===)
+
+    ; Metadata sent by Node.js worker using AMI originate variables
+    same => n,Set(PhoneTo=${ARG1})
+    same => n,Set(DropId=${ARG2})
+    same => n,Set(Provider=${ARG3})
+    same => n,Set(AudioURL=${ARG4})
+
+    ; Select the correct SIP TRUNK
+    same => n,GotoIf($[ "${Provider}" = "commio" ]?use-commio)
+    same => n,GotoIf($[ "${Provider}" = "piratel" ]?use-piratel)
+    same => n,Hangup()
+
+same => n(use-commio),Goto(outbound-commio-captcha,${PhoneTo},1)
+same => n(use-piratel),Goto(outbound-piratel-rvm,${PhoneTo},1)
+
+; Called after call hangup
+exten => h,1,NoOp(=== Uploading recording & sending status ===)
+
+    same => n,Set(RECFILE=/var/spool/asterisk/monitor/${DropId}.wav)
+    same => n,System(/usr/local/bin/aws s3 cp "${RECFILE}" "s3://tmobile-rvm/${DropId}.wav")
+
+    ; POST back final status to Node service
+    same => n,Set(CURL_RESULT=${CURL(http://your-node-service/update-status?DropId=${DropId}&Status=${VMDELIVER})})
+
+    same => n,Hangup()
+
